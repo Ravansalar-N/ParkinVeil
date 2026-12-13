@@ -50,7 +50,7 @@ def build_parser():
         help="comma-separated AU indices, e.g. 1,2,4,5",
     )
 
-    # --- groups (JSON دیکشنری از لیست‌های int) ---
+    # --- groups (JSON dictionary of integer lists) ---
     parser.add_argument(
         "--groups",
         type=json.loads,
@@ -59,7 +59,7 @@ def build_parser():
         help='e.g. \'{"PD_related":[0,2],"Swap_related":[1,6],"Non_critical":[5]}\'',
     )
 
-    # --- metric lists (KEY=VALUE pairs یا JSON) ---
+    # --- metric lists (KEY=VALUE pairs or JSON) ---
     parser.add_argument(
         "--scalar_metrics",
         nargs="+",

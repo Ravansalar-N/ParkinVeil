@@ -49,7 +49,7 @@ def predict_metrics(model, x, y):
     f1 = f1_score(y, y_pred, zero_division=0)
     auc = roc_auc_score(y, y_prob)
     
-    # ۵. ثبت متریک‌ها در MLflow
+    # 5. Log metrics to MLflow
     result = {
         "accuracy": acc,
         "precision": prec,
@@ -106,14 +106,14 @@ def extract_au_weights(model, X_tr, X_te, args):
     fig, ax = plt.subplots(figsize=(11, 8))
     xgb.plot_importance(
         model,
-        importance_type="gain",  # یا 'weight'
+        importance_type="gain",  # or 'weight'
         max_num_features=args.numAU,
         ax=ax,
         height=0.6,
         color="#1b9e77",
     )
 
-    # جایگزینی برچسب‌های f0..f24 با نام واقعی AUها
+    # Replace f0..f24 labels with actual AU names
     y_labels = [label.get_text() for label in ax.get_yticklabels()]
     new_labels = [FEATURE_MAP.get(lbl, lbl) for lbl in y_labels]
     ax.set_yticklabels(new_labels, fontsize=10)
@@ -137,20 +137,20 @@ def extract_au_weights(model, X_tr, X_te, args):
     else:
         X_te_named = pd.DataFrame(X_te, columns=AU_NAMES[: X_te.shape[1]])
 
-    # 1. ساخت Explainer و محاسبه مقادیر SHAP
+    # 1. Create the explainer and calculate SHAP values
     explainer = shap.Explainer(model.predict_proba, X_tr_named)
     shap_values = explainer(X_te_named)
 
-    # انتخاب کلاس مثبت (PD = کلاس 1)
-    if len(shap_values.shape) == 3:  # ابعاد: [samples, features, classes]
+    # Select the positive class (PD = class 1)
+    if len(shap_values.shape) == 3:  # Dimensions: [samples, features, classes]
         shap_vals_pd = shap_values[:, :, 1]
     else:
         shap_vals_pd = shap_values
 
-    # اطمینان از انتساب نام فیچرها به شیء مقادیر SHAP
+    # Ensure feature names are assigned to the SHAP values object
     shap_vals_pd.feature_names = AU_NAMES[: shap_vals_pd.shape[1]]
 
-    # 2. رسم و ذخیره پلات Bar
+    # 2. Plot and save the bar chart
     plt.figure(figsize=(11, 7))
     shap.plots.bar(shap_vals_pd, show=False, max_display=15)
     plt.title("Top AU Features Importance (SHAP - Class PD)", fontsize=13, weight="bold")
@@ -160,7 +160,7 @@ def extract_au_weights(model, X_tr, X_te, args):
     )
     plt.close()
 
-    # 3. رسم و ذخیره پلات زنبوری Beeswarm
+    # 3. Plot and save the beeswarm chart
     plt.figure(figsize=(11, 7))
     shap.plots.beeswarm(shap_vals_pd, show=False, max_display=15)
     plt.title("AU Impact on PD Prediction (SHAP Beeswarm)", fontsize=13, weight="bold")
@@ -169,9 +169,9 @@ def extract_au_weights(model, X_tr, X_te, args):
     plt.close()
 
     # ==========================================
-    # محاسبه بردار وزن‌ها و ذخیره در فایل
+    # Calculate the weight vector and save it to a file
     # ==========================================
-    # 1. استخراج مقادیر خام Gain
+    # 1. Extract raw gain values
     booster = model.get_booster() if hasattr(model, "get_booster") else model
     raw_gain_dict = booster.get_score(importance_type="gain")
 
@@ -182,10 +182,10 @@ def extract_au_weights(model, X_tr, X_te, args):
         ]
     )
 
-    # 2. استخراج مقادیر خام SHAP (میانگین قدرمطلق روی داده‌های تست)
+    # 2. Extract raw SHAP values (mean absolute value over the test data)
     shap_vals = np.mean(np.abs(shap_vals_pd.values), axis=0)
 
-    # 3. نرمال‌سازی به بازه [0, 1]
+    # 3. Normalize to the range [0, 1]
     norm_gain = (gain_vals - gain_vals.min()) / (
         gain_vals.max() - gain_vals.min() + 1e-8
     )
@@ -193,7 +193,7 @@ def extract_au_weights(model, X_tr, X_te, args):
         shap_vals.max() - shap_vals.min() + 1e-8
     )
 
-    # 4. ترکیب خطی (65% SHAP و 35% Gain) و نگاشت به بازه [3, 12]
+    # 4. Combine linearly (65% SHAP and 35% gain) and map to [3, 12]
     # w_min, w_max, beta = 3.0, 12.0, 0.65
     
     combined_score = args.beta * norm_shap + (1.0 - args.beta) * norm_gain
@@ -202,12 +202,12 @@ def extract_au_weights(model, X_tr, X_te, args):
     if args.w_eye:
         au_weights_int[3] = args.w_eye
         au_weights_int[5] = args.w_eye
-    # 5. ذخیره بردار در فایل متنی (یک خط اعداد با فاصله)
+    # 5. Save the vector to a text file (one line of space-separated numbers)
     weight_str = " ".join(map(str, au_weights_int))
     with open(f"{args.out_dir}/au_weights_{args.w_name}.txt", "w") as f:
         f.write(weight_str + "\n")
 
-    # ذخیره نسخه کامل‌تر به همراه نام هر AU
+    # Save a more complete version with each AU name
     with open(f"{args.out_dir}/au_weights_detailed_{args.w_name}.txt", "w") as f:
         for i, name in enumerate(AU_NAMES):
             f.write(
@@ -215,7 +215,7 @@ def extract_au_weights(model, X_tr, X_te, args):
             )
         f.write("\nVector String:\n" + weight_str + "\n")
 
-    # ذخیره آرایه numpy برای لود مستقیم با np.load
+    # Save the NumPy array for direct loading with np.load
     np.save(f'{args.out_dir}/au_weights_{args.w_name}.npy', au_weights_int)
 
     print("weight vector saved:")

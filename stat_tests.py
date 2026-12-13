@@ -51,7 +51,7 @@ class StatisticalTest:
         self.id_threshold = args.id_threshold
         self.delta_map = args.delta_map
 
-        # استخراج ایندکس‌های مربوط به PD برای هر وزن (محدود به numAU)
+        # Extract PD indices for each weight, limited to numAU
         self.pd_aus = {w: [] for w in self.weights}
         for n in self.weights:
             w_file = os.path.join(args.weight_dir, f'au_weights_{n}.npy')
@@ -113,15 +113,15 @@ class StatisticalTest:
    # ========================== CLINICAL & STATISTICAL METRICS ==========================
     @staticmethod
     def compute_pearson_corr(x, y):
-        """محاسبه پیرسون فریم‌به‌فریم در راستای محور زمان برای هر AU"""
-        # شکل ورودی: (T, num_aus)
+        """Calculate frame-wise Pearson correlation along the time axis for each AU"""
+        # Input shape: (T, num_aus)
         vx = x - np.mean(x, axis=0, keepdims=True)
         vy = y - np.mean(y, axis=0, keepdims=True)
         std_x = np.std(x, axis=0)
         std_y = np.std(y, axis=0)
         
         denom = std_x * std_y
-        # برای حالتی که یک AU در تمام فریم‌ها ثابت است و std صفر می‌شود:
+        # Handle an AU that is constant across frames and has zero standard deviation:
         valid_mask = denom > 1e-7
         corr = np.zeros(x.shape[1], dtype=np.float32)
         if np.any(valid_mask):

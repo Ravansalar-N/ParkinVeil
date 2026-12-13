@@ -90,7 +90,7 @@ def Train(opt):
         with open("subject_splits.json", "r") as f:
             folds = json.load(f)
 
-        current_fold = f"fold_{opt.fold}"  # مثلاً fold_1
+        current_fold = f"fold_{opt.fold}"  # for example, fold_1
         train_subjects = folds[current_fold]["train"]
         val_subjects   = folds[current_fold]["val"]
 

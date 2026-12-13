@@ -221,7 +221,7 @@ def Eval(opt):
             match = re.search(r'(.*_frame_)(\d+)(\.\w+)', img)
             if match:
                 prefix, frame_idx_str, ext = match.groups()
-                num_digits = len(frame_idx_str) # 5 رقم
+                num_digits = len(frame_idx_str) # 5 digits
                 frame_idx = int(frame_idx_str)
                 next_frame_idx = frame_idx + 1
                 img2 = f"{prefix}{next_frame_idx:0{num_digits}d}{ext}"
@@ -230,7 +230,7 @@ def Eval(opt):
                     prev_frame_idx = max(0, frame_idx - 1)
                     img2 = f"{prefix}{prev_frame_idx:0{num_digits}d}{ext}"
             else:
-                # حالت فال‌بک در صورت عدم تطابق با الگو
+                # Fallback when the pattern does not match
                 img2 = img
             src_path2 = os.path.join(subject_path, img2)
             for key, id_latent in id_latents.items():
@@ -259,7 +259,7 @@ def Eval(opt):
                 
                 swaps[key].append(swap_path)
 
-        # میانگین هر subject
+        # Mean for each subject
         for key in ["id1","id2"]:
             loss_sbj[key]["id"] /= sample_per_sbj
             loss_sbj[key]["au"] /= sample_per_sbj
@@ -313,7 +313,7 @@ def Eval(opt):
 
     for key in ["id1", "id2"]:
 
-        loss_num = key[-1]   # id1 -> 1 ، id2 -> 2
+        loss_num = key[-1]   # id1 -> 1, id2 -> 2
 
         # scalar losses: id, au
         for k in ["id", "au","feat","rec"]:
@@ -441,7 +441,7 @@ def Eval_ID(opt):
 
                 swaps[key].append(swap_path)
 
-        # میانگین هر subject
+        # Mean for each subject
         for key in id_keys[gender]:
             loss_sbj[key]["id"] /= sample_per_sbj
             loss_sbj[key]["au"] /= sample_per_sbj

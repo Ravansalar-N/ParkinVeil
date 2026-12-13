@@ -36,19 +36,19 @@ class PCGrad:
 
         metrics = {}
         if compute_metrics and num_tasks > 1:
-            # ۱. فیلتر کردن ایندکس‌هایی که مربوط به gan نیستند
+            # 1. Filter indices unrelated to GAN
             valid_indices = [
                 i for i, name in enumerate(task_names) if "gan" not in name.lower()
             ]
 
-            # ۲. محاسبه نُرم فقط برای تسک‌های غیر gan
+            # 2. Calculate norms only for non-GAN tasks
             norms = {}
             for i in valid_indices:
                 n = grads[i].norm().item()
                 norms[i] = n
                 metrics[f"grad/norm_{task_names[i]}"] = n
 
-            # ۳. محاسبه کسینوس و تعارض فقط بین تسک‌های غیر gan (مثل au, id, rec)
+            # 3. Calculate cosine similarity and conflicts only between non-GAN tasks (such as au, id, rec)
             for idx_a in range(len(valid_indices)):
                 for idx_b in range(idx_a + 1, len(valid_indices)):
                     i = valid_indices[idx_a]
@@ -73,7 +73,7 @@ class PCGrad:
                     metrics[f"grad/conflict_{name_i}_{name_j}"] = 1.0 if cos_ij < 0 else 0.0
                     metrics[f"grad/norm_ratio_{name_j}_to_{name_i}"] = norm_j / (norm_i + eps)
 
-        # محاسبه و پروجکشن PCGrad (برای همه تسک‌ها اجرا می‌شود تا وزن‌ها درست آپدیت شوند)
+        # Calculate and project PCGrad for all tasks so weights update correctly
         pc_grad = self._project_conflicting(grads, eps=eps)
         pc_grad = self._unflatten_grad(pc_grad, shapes)
         self._set_grad(pc_grad)

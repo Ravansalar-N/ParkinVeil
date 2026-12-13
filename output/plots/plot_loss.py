@@ -77,18 +77,18 @@ class FramePlots:
         return data
 
     def process_statistics(self, data, models, scalar_metrics, vec_metrics):
-        """محاسبه میانگین و انحراف معیار"""
+        """Calculate the mean and standard deviation"""
         data_m = {k: {m: [] for m in models} for k in scalar_metrics + vec_metrics}
         data_sd = {k: {m: [] for m in models} for k in scalar_metrics + vec_metrics}
 
         for key in models:
-            # پردازش اسکیلرها
+            # Process scalars
             for m in scalar_metrics:
                 vals = np.array(data[m][key])
                 data_m[m][key] = np.mean(vals)
                 data_sd[m][key] = np.std(vals)
 
-            # پردازش وکتورها
+            # Process vectors
             for m in vec_metrics:
                 stack = np.stack(data[m][key], axis=1)
                 data_m[m][key] = np.mean(stack, axis=1)

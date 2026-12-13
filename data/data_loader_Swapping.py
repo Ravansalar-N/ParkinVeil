@@ -114,7 +114,7 @@ class SwappingDataset(data.Dataset):
         if filename3 is None or not os.path.exists(filename3):
             filename3 = filename1
 
-        # لود و تبدیل تصاویر
+        # Load and convert images
         image1 = self.img_transform(Image.open(filename1))
         image2 = self.img_transform(Image.open(filename2))
         image3 = self.img_transform(Image.open(filename3))

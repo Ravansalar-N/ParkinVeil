@@ -27,20 +27,20 @@ class DifferentiableAU(nn.Module):
         super(DifferentiableAU, self).__init__()
         self.device = device
         
-        # بارگذاری مدل ResMaskNet که Py-Feat از آن استفاده می‌کند
-        # این مدل ۱۷ تا AU را خروجی می‌دهد
+        # Load the ResMaskNet model used by Py-Feat
+        # This model outputs 17 AUs
         self.model = ResMaskNet()
         
-        # بارگذاری وزن‌های پیش‌فرض (این فایل معمولا در اولین اجرای py-feat دانلود می‌شود)
-        # مسیر وزن‌ها را از منابع py-feat پیدا می‌کنیم
+        # Load the default weights (usually downloaded on the first py-feat run)
+        # Find the weights path in the py-feat resources
         weight_path = get_resource_path("resmasknet_multi_label_state_dict.pth")
         state_dict = torch.load(weight_path, map_location=device)
         self.model.load_state_dict(state_dict)
         
         self.model.to(device)
-        self.model.eval() # قرار دادن در حالت Evaluation
+        self.model.eval() # Set evaluation mode
         
-        # فریز کردن تمام پارامترها (چون نمی‌خواهید این مدل آموزش ببیند)
+        # Freeze all parameters to prevent training this model
         for param in self.model.parameters():
             param.requires_grad = False
         
@@ -49,9 +49,9 @@ class DifferentiableAU(nn.Module):
 
     def forward(self, x):
         """
-        x: [B, 3, 224, 224] Tensor در بازه [-1, 1]
+        x: [B, 3, 224, 224] Tensor in the range [-1, 1]
         """
-        # 1. تبدیل بازه [-1, 1] به [0, 1] برای مدل
+        # 1. Convert the range from [-1, 1] to [0, 1] for the model
         x = (x + 1.0) / 2.0
 
         x = (x - self.mean) / self.std
@@ -257,19 +257,19 @@ class fsModel(BaseModel):
     
     def temporal_loss(self, pred_au_t, pred_au_next, true_au_t, true_au_next):
         """
-        pred_au_t, pred_au_next: خروجی OpenGraphAU برای فریم سواپ‌شده در زمان t و t+7 -> shape: (B, num_aus)
-        true_au_t, true_au_next: AU تارگت/واقعی در زمان t و t+7 -> shape: (B, num_aus)
+        pred_au_t, pred_au_next: OpenGraphAU outputs for swapped frames at times t and t+7 -> shape: (B, num_aus)
+        true_au_t, true_au_next: Target/real AUs at times t and t+7 -> shape: (B, num_aus)
         """
-        # دینامیک زمانی (تغییرات حرکت عضلات صورت بین دو فریم متوالی)
+        # Temporal dynamics (changes in facial muscle movement between consecutive frames)
         delta_true = true_au_next - true_au_t
         delta_pred = pred_au_next - pred_au_t
 
-        # ۱. خطای اندازه تغییرات زمانی (Temporal Velocity Loss)
+        # 1. Temporal change magnitude error (Temporal Velocity Loss)
         diff_vel = F.smooth_l1_loss(delta_pred, delta_true, beta=0.05, reduction='none')
         loss_vel = diff_vel.mean(dim=0)
 
-        # ۲. ضریب همبستگی پیرسون بین دو بردار تغییرات (Pearson Correlation Loss)
-        # مرکزیت‌دهی نسبت به میانگین در امتداد بعد فریم یا ویژگی
+        # 2. Pearson correlation between the two change vectors (Pearson Correlation Loss)
+        # Center around the mean along the frame or feature dimension
         d_p = delta_pred - delta_pred.mean(dim=0, keepdim=True)
         d_t = delta_true - delta_true.mean(dim=0, keepdim=True)
 
@@ -278,7 +278,7 @@ class fsModel(BaseModel):
 
         cosine_sim = (d_p * d_t).sum(dim=0) / (norm_p * norm_t + 1e-8)  # shape: (num_aus,)
         cosine_sim = torch.clamp(cosine_sim, -1.0, 1.0)
-        # مقدار همبستگی بین -1 تا +1 است؛ لوس معکوس (1 - r) بین 0 تا 2
+        # Correlation ranges from -1 to +1; the inverse loss (1 - r) ranges from 0 to 2
         loss_corr = 1.0 - cosine_sim  # shape: (num_aus,)
         
         return loss_vel , loss_corr
@@ -338,7 +338,7 @@ class fsModel(BaseModel):
     def forward(self, img_id, img_att, img_att_next, latent_id, for_G=True, mode='train'):
         loss_D_fake, loss_D_real, loss_D_GP = 0, 0, 0
         loss_G_GAN, loss_G_GAN_Feat, loss_G_AU, loss_G_ID, loss_G_Rec, loss_G_vel, loss_G_corr = 0,0,0,0,0,0,0
-        # loss_G_eye = 0.0  # <--- تعریف متغیر لاس چشم
+        # loss_G_eye = 0.0  # <--- Define the eye loss variable
         
         # img_att:(-1,1),   img_fake:(0,1)
         img_fake = self.netG.forward(self.G_in(img_att), latent_id)
@@ -354,7 +354,7 @@ class fsModel(BaseModel):
         img_fake_downsample = self.downsample(img_fake)
         img_att_downsample = self.downsample(img_att)
         
-        # ==================== استخراج پچ ناحیه هر دو چشم ====================
+        # ==================== Extract patches for both eye regions ====================
         # H, W = img_fake.shape[2], img_fake.shape[3]
         # y1, y2 = int(0.32 * H), int(0.55 * H)
         # x1, x2 = int(0.15 * W), int(0.85 * W)
@@ -455,7 +455,7 @@ class fsModel(BaseModel):
                     self.loss_color_parts = (float(ls), float(lh))
                     loss_G_color = self.color_weight * (self.opt.lambda_color_skin * ls + self.opt.lambda_color_hair * lh)
 
-                # اضافه کردن loss_G_eye به لیست لاس‌های بازگشتی
+                # Add loss_G_eye to the returned loss list
                 return [loss_G_GAN[0], loss_G_GAN_Feat, loss_G_ID, loss_G_Rec, loss_G_AU, loss_G_vel, loss_G_corr, loss_G_color], \
                        [per_au_loss.mean(), loss_vel.mean(), loss_corr.mean()], img_fake
 

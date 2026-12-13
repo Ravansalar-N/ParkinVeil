@@ -94,7 +94,7 @@ class FrameSubjectPlots:
         return data
 
     def process_statistics(self, data, models, scalar_metrics, vec_metrics):
-        """محاسبه میانگین و انحراف معیار"""
+        """Calculate the mean and standard deviation"""
         data_m = {k: {s: {m: [] for m in models} for s in self.subjects} for k in scalar_metrics + vec_metrics}
         data_sd = {k: {s: {m: [] for m in models} for s in self.subjects} for k in scalar_metrics + vec_metrics}
 
@@ -229,15 +229,15 @@ class FrameSubjectPlots:
                     df = pd.DataFrame(data_group[m][sbj], index=group.keys())
                     sbj_title = f'Subject {sbj}'
                     
-                    # ارسال ax مربوط به همان سابجکت
+                    # Pass the axes for the corresponding subject
                     plot_bar(df, y_label=f'{m}' if i % n_cols == 0 else '', 
                             title=sbj_title, ax=axes_flat[i])
 
-                # مخفی کردن ساب‌پلات‌های خالی احتمالی
+                # Hide any empty subplots
                 for j in range(n_sbjs, len(axes_flat)):
                     axes_flat[j].set_visible(False)
 
-                # اضافه کردن یک لجند مشترک برای کل گرید
+                # Add a shared legend for the entire grid
                 handles, labels = axes_flat[0].get_legend_handles_labels()
                 fig.legend(handles, labels, loc='upper center', bbox_to_anchor=(0.5, 0.98), 
                         ncol=len(labels), frameon=True)
@@ -271,11 +271,11 @@ class FrameSubjectPlots:
                     plot_bar(df, y_label=f'delta_{m}' if i % n_cols == 0 else '', 
                             title=sbj_title, ax=axes_flat[i])
 
-                # مخفی کردن ساب‌پلات‌های خالی اضافه
+                # Hide extra empty subplots
                 for j in range(n_sbjs, len(axes_flat)):
                     axes_flat[j].set_visible(False)
 
-                # یک لجند مشترک برای کل شکل
+                # A shared legend for the entire figure
                 handles, labels = axes_flat[0].get_legend_handles_labels()
                 fig.legend(handles, labels, loc='upper center', bbox_to_anchor=(0.5, 0.98), 
                         ncol=len(labels), frameon=True)

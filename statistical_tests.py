@@ -56,7 +56,7 @@ class StatisticalTest:
         self.subjects = sorted(os.listdir(os.path.join(args.dataset, 'test')))
         self.numAU = args.numAU
         
-        # استخراج ایندکس‌های مربوط به PD برای هر وزن (محدود به numAU)
+        # Extract PD indices for each weight, limited to numAU
         self.pd_aus = {w: [] for w in self.weights}
         for n in self.weights:
             w_arr = np.load(f'{args.weight_dir}/au_weights_{n}.npy')
@@ -182,13 +182,13 @@ class StatisticalTest:
                    for k in self.data.keys() if 'vec' in k}
         
         for m_key in self.models.values():
-            # میانگین متریک‌های اسکالر
+            # Mean of scalar metrics
             for metric in agg_data.keys():
                 for idx, sbj in enumerate(self.subjects):
                     vals = self.data[metric][m_key][sbj]
                     agg_data[metric][m_key][idx] = np.mean(vals)
             
-            # میانگین متریک‌های برداری بر اساس AUهای PD هر وزن
+            # Mean of vector metrics based on PD AUs for each weight
             for metric in agg_vec.keys():
                 for w in self.weights:
                     selected_idx = self.pd_aus[w]
@@ -240,7 +240,7 @@ class StatisticalTest:
 
         all_rows = []
 
-        # 1. افزودن متریک‌های Scalar & All-AUs
+        # 1. Add scalar and all-AU metrics
         for metric in self.agg_data.keys():
             v_a = self.agg_data[metric][model_a]
             v_b = self.agg_data[metric][model_b]
@@ -267,7 +267,7 @@ class StatisticalTest:
                 w_stat, p_val, mean_diff, sem_diff, effect_r, power = self._run_wilcoxon(v_a, v_b)
                 sig = ("***" if p_val < 0.001 else "**" if p_val < 0.01 else "*" if p_val < 0.05 else "n.s.")
 
-                display_name = f"{metric}_pd"  # مثال: pau_vec_pd و agr_vec_pd
+                display_name = f"{metric}_pd"  # Example: pau_vec_pd and agr_vec_pd
                 all_rows.append({
                     "Metric": display_name,
                     f"{model_a} (Mean±SEM)": f"{np.mean(v_a):.4f} ± {stats.sem(v_a):.4f}",

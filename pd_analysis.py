@@ -20,13 +20,13 @@ def _totensor(array):
 
 
 def process_batch(frames, au_list, swap_model, latent_id=None, swap=False):
-    # تبدیل لیست فریم‌ها به یک تنسور واحد و انتقال به GPU
+    # Convert the frame list to one tensor and move it to the GPU
     batch_tensor = torch.stack(frames).cuda() # Shape: (B, 3, H, W)  ; (0,1)
     
 
     with torch.no_grad():
         if swap:
-            # تکرار latent_id به تعداد Batch
+            # Repeat latent_id for the batch
             latent_batch = latent_id.repeat(batch_tensor.size(0), 1)
             batch_tensor = (batch_tensor * 2.0) - 1.0   #(-1,1)
             batch_tensor = swap_model.netG(batch_tensor, latent_batch)   #(0,1)
@@ -56,17 +56,17 @@ def video_AU(video_path, swap_model, detect_model, latent_id=None, batch_size=32
             
         detect_results = detect_model.get(frame, crop_size)
         if detect_results is not None and len(detect_results[0]) > 0:
-            # پیش‌پردازش فریم و تبدیل به تنسور
+            # Preprocess the frame and convert it to a tensor
             frame_align_crop = detect_results[0][0]
             frame_tensor = _totensor(cv2.cvtColor(frame_align_crop, cv2.COLOR_BGR2RGB))
             pending_frames.append(frame_tensor)
 
-        # وقتی تعداد فریم‌ها به حد Batch رسید یا ویدیو تمام شد، پردازش روی GPU
+        # Process on the GPU when the frame count reaches the batch size or the video ends
         if len(pending_frames) == batch_size:
             process_batch(pending_frames, au_list, swap_model, latent_id, swap)
             pending_frames = []
 
-    # پردازش فریم‌های باقی‌مانده آخر ویدیو
+    # Process the remaining frames at the end of the video
     if len(pending_frames) > 0:
         process_batch(pending_frames, au_list, swap_model, latent_id, swap)
 

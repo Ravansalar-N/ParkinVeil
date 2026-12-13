@@ -33,7 +33,7 @@ def plot_bar(df, y_label, title, save_path=None, err=None, x_label=None, ax=None
     ax.tick_params(axis='x', labelrotation=0)
     ax.grid(axis='y', linestyle='--', alpha=0.7)
 
-    # اگر پلات تکی بود خودش ذخیره و بسته شود
+    # Save and close the figure if this is a standalone plot
     if show_individual_legend:
         ax.legend(bbox_to_anchor=(1.02, 1.0), loc='upper left', frameon=True)
         if save_path:
@@ -80,7 +80,7 @@ def plot_comparison(data_set, colors, color_handles, x_label, title, save_path, 
     for i, (name, (d_m, d_sd, au_m, au_sd)) in enumerate(data_set.items()):
         ax.errorbar(d_m, au_m, xerr=d_sd, yerr=au_sd, fmt='o', 
                     capsize=5, label='_nolegend_', color=colors[i], markersize=8)
-        # اضافه کردن برچسب کنار نقطه
+        # Add a label next to the point
         # ax.annotate(name, (d_m, au_m), xytext=(5, 5), textcoords='offset points')
 
     legend1 = ax.legend(
