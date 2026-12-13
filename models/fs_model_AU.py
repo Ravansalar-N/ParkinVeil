@@ -148,9 +148,29 @@ class fsModel(BaseModel):
             self.lambda_au = torch.tensor(self.lambda_au, dtype=torch.float32, device=device)
         
         self.au_threshold = self.opt.au_threshold
+        # Model E colour loss: BiSeNet parsing of the real frame gives the skin/hair masks
+        self.use_color = getattr(opt, 'lambda_color_skin', 0) > 0 or getattr(opt, 'lambda_color_hair', 0) > 0
+        if self.use_color:
+            import json, kornia
+            from parsing_model.model import BiSeNet
+            self.rgb_to_lab = kornia.color.rgb_to_lab
+            self.netParse = BiSeNet(n_classes=19)
+            self.netParse.load_state_dict(torch.load('./parsing_model/checkpoint/79999_iter.pth', map_location='cpu'))
+            self.netParse = self.netParse.to(device).eval()
+            for p in self.netParse.parameters():
+                p.requires_grad_(False)
+            ref = json.load(open(opt.color_ref_stats))
+            self.ref_skin_ab = torch.tensor(ref['skin_ab'], dtype=torch.float32, device=device)
+            self.ref_hair_lab = torch.tensor(ref['hair_lab'], dtype=torch.float32, device=device)
+        self.color_weight = 0.0   # set per step by finetune.py: 1 on cross-identity steps
+        self.loss_color_parts = (0.0, 0.0)
         #
         self.spNorm =SpecificNorm()
         self.downsample = nn.AvgPool2d(3, stride=2, padding=[1, 1], count_include_pad=False)
+        self.pipe = None
+        if getattr(opt, 'train_pipeline', False):
+            from .e_pipeline import EPipeline
+            self.pipe = EPipeline(self.spNorm, device, parts=opt.pipeline_parts, keep=getattr(opt, 'pipeline_keep', 'full'))
 
         # load networks
         if opt.continue_train or opt.phase=='test' or opt.phase == 'conf':  # or opt.load_pretrain:
@@ -270,16 +290,65 @@ class fsModel(BaseModel):
         latent_id       = self.netArc(img_id_112)
         return F.normalize(latent_id, p=2, dim=1)
 
+    rec_weight = 1.0   # set per step by finetune.py (--rec_same_only)
+
+    def G_in(self, x):
+        """x in [-1,1] -> the range netG expects (--input_range)."""
+        return (x + 1) / 2 if getattr(self.opt, 'input_range', 'pm1') == '01' else x
+
+    def sequence_loss(self, seq, latent_id):
+        """seq: (S,T,3,H,W) in [-1,1], one video per row; latent_id: (S,512).
+        netG runs with eval-mode BatchNorm so correlated frames do not change its running statistics."""
+        S, T = seq.shape[:2]
+        x = seq.flatten(0, 1)
+        was_training = self.netG.training
+        self.netG.eval()
+        fake = self.netG(self.G_in(x), latent_id.repeat_interleave(T, 0))
+        self.netG.train(was_training)
+        with torch.no_grad():
+            r = self.netAU(self.spNorm((x + 1) / 2))[:, :self.numAU].view(S, T, -1)
+        f = self.netAU(self.spNorm(fake))[:, :self.numAU].view(S, T, -1)
+        rc, fc = r - r.mean(1, keepdim=True), f - f.mean(1, keepdim=True)
+        w = self.lambda_au / (self.lambda_au.sum() + 1e-8)
+        dyn = F.smooth_l1_loss(fc, rc, beta=0.05, reduction='none').mean((0, 1)) * self.opt.au_scale
+        # temporal correlation, only where the real AU moves
+        sd_r, sd_f = (rc.pow(2).mean(1) + 1e-6).sqrt(), (fc.pow(2).mean(1) + 1e-6).sqrt()
+        corr = (rc * fc).mean(1) / (sd_r * sd_f)
+        gate = (sd_r / (sd_r + 0.05)).detach() * w
+        c = ((1 - corr) * gate).sum() / (gate.sum() + 1e-8)
+        return (dyn * w).sum(), c
+
+    def color_loss(self, img_fake, img_att):
+        """img_fake, img_att in [0,1]. Masked Lab means of the fake vs the reference identity, /10 so ~1 per 10 Lab units."""
+        with torch.no_grad():
+            x = F.interpolate(self.spNorm(img_att), size=(512, 512), mode='bilinear', align_corners=False)
+            y = self.netParse(x)[0]
+            lbl = F.interpolate(y, size=img_att.shape[-2:], mode='bilinear', align_corners=False).argmax(1)
+            skin = sum((lbl == c) for c in (1, 7, 8, 10, 14)).float()[:, None]
+            hair = (lbl == 17).float()[:, None]
+        lab = self.rgb_to_lab(img_fake.clamp(0, 1))
+        mmean = lambda M: (lab * M).sum((2, 3)) / (M.sum((2, 3)) + 1e-6)
+        ok_s, ok_h = (skin.sum((1, 2, 3)) > 500).float(), (hair.sum((1, 2, 3)) > 300).float()
+        ls = (mmean(skin)[:, 1:] - self.ref_skin_ab).abs().mean(1) / 10
+        lh = (mmean(hair) - self.ref_hair_lab).abs().mean(1) / 10
+        ls = (ls * ok_s).sum() / (ok_s.sum() + 1e-6)
+        lh = (lh * ok_h).sum() / (ok_h.sum() + 1e-6)
+        return ls, lh
+
     def forward(self, img_id, img_att, img_att_next, latent_id, for_G=True, mode='train'):
         loss_D_fake, loss_D_real, loss_D_GP = 0, 0, 0
         loss_G_GAN, loss_G_GAN_Feat, loss_G_AU, loss_G_ID, loss_G_Rec, loss_G_vel, loss_G_corr = 0,0,0,0,0,0,0
         # loss_G_eye = 0.0  # <--- تعریف متغیر لاس چشم
         
         # img_att:(-1,1),   img_fake:(0,1)
-        img_fake = self.netG.forward(img_att, latent_id)
+        img_fake = self.netG.forward(self.G_in(img_att), latent_id)
         img_att = (img_att + 1)/2  #(0,1)
+        img_fake_pre = img_fake
+        if self.pipe is not None and mode == 'train':
+            # Model E v2: losses on the inference-time image; rec loss uses the keep-composite before recolouring
+            img_fake, img_fake_pre = self.pipe(img_fake, img_att, (img_id + 1) / 2)
         if img_att_next is not None:
-            img_fake_next = self.netG.forward(img_att_next, latent_id)  
+            img_fake_next = self.netG.forward(self.G_in(img_att_next), latent_id)  
             img_att_next = (img_att_next + 1)/2  #(0,1)
 
         img_fake_downsample = self.downsample(img_fake)
@@ -342,7 +411,7 @@ class fsModel(BaseModel):
                 loss_G_ID = (1 - torch.mean(self.cosin_metric(latent_fake, latent_id))) * self.opt.lambda_id
 
                 # G_Rec
-                loss_G_Rec = self.criterionRec(img_fake, img_att) * self.opt.lambda_rec
+                loss_G_Rec = self.criterionRec(img_fake_pre, img_att) * self.opt.lambda_rec * self.rec_weight
 
                 # ==================== Eye Patch Loss ====================
                 
@@ -364,12 +433,14 @@ class fsModel(BaseModel):
                 # 1. au
                 delta_au = au_fake - au_real
                 per_au_loss = F.smooth_l1_loss(delta_au, torch.zeros_like(delta_au), beta=0.05, reduction='none')
-                per_au_loss = 100 * per_au_loss.mean(dim=0) 
+                per_au_loss = self.opt.au_scale * per_au_loss.mean(dim=0) 
                 weighted_au_loss = per_au_loss * self.lambda_au
-                loss_G_AU = (self.opt.lambda_au_factor) * weighted_au_loss.sum() / (self.lambda_au.sum() + 1e-8)
+                # AU loss before lambda_au_factor; used for the grad-cosine diagnostic (defined even when factor = 0)
+                self.loss_au_raw = weighted_au_loss.sum() / (self.lambda_au.sum() + 1e-8)
+                loss_G_AU = (self.opt.lambda_au_factor) * self.opt.au_level_weight * self.loss_au_raw
 
                 # 2. velocity of au
-                loss_vel = 100 * loss_vel
+                loss_vel = self.opt.au_scale * loss_vel
                 weighted_loss_vel = self.lambda_au * loss_vel
                 loss_G_vel = (self.opt.lambda_vel_factor) * weighted_loss_vel.sum() / (self.lambda_au.sum() + 1e-8)
 
@@ -377,8 +448,15 @@ class fsModel(BaseModel):
                 weighted_loss_corr = self.lambda_au * loss_corr
                 loss_G_corr = (self.opt.lambda_corr_factor) * weighted_loss_corr.sum() / (self.lambda_au.sum() + 1e-8)
 
+                # Model E colour loss (raw parts kept for logging even on same-identity steps)
+                loss_G_color = torch.zeros((), device=img_fake.device)
+                if self.use_color:
+                    ls, lh = self.color_loss(img_fake, img_att)
+                    self.loss_color_parts = (float(ls), float(lh))
+                    loss_G_color = self.color_weight * (self.opt.lambda_color_skin * ls + self.opt.lambda_color_hair * lh)
+
                 # اضافه کردن loss_G_eye به لیست لاس‌های بازگشتی
-                return [loss_G_GAN[0], loss_G_GAN_Feat, loss_G_ID, loss_G_Rec, loss_G_AU, loss_G_vel, loss_G_corr], \
+                return [loss_G_GAN[0], loss_G_GAN_Feat, loss_G_ID, loss_G_Rec, loss_G_AU, loss_G_vel, loss_G_corr, loss_G_color], \
                        [per_au_loss.mean(), loss_vel.mean(), loss_corr.mean()], img_fake
 
         elif mode == 'test':
@@ -405,7 +483,7 @@ class fsModel(BaseModel):
 
             delta_au = au_fake - au_real
             per_au_loss = F.smooth_l1_loss(delta_au, torch.zeros_like(delta_au), beta=0.05, reduction='none')
-            per_au_loss = 100 * per_au_loss.mean(dim=0)  
+            per_au_loss = self.opt.au_scale * per_au_loss.mean(dim=0)  
             weighted_au_loss = per_au_loss * self.lambda_au
             loss_G_AU = self.opt.lambda_au_factor * weighted_au_loss.sum() / (self.lambda_au.sum() + 1e-8)
             
@@ -417,7 +495,7 @@ class fsModel(BaseModel):
                 au_fake_next = self.netAU(img_fake_next_forAU)[:, :self.numAU]
                 loss_vel, loss_corr = self.temporal_loss(au_fake, au_fake_next, au_real, au_real_next)
 
-                loss_vel = 100 * loss_vel
+                loss_vel = self.opt.au_scale * loss_vel
                 weighted_loss_vel = self.lambda_au * loss_vel
                 loss_G_vel = (self.opt.lambda_vel_factor) * weighted_loss_vel.sum() / (self.lambda_au.sum() + 1e-8)
 
