@@ -171,8 +171,8 @@ def extract_and_save_aus(opt):
 if __name__ == '__main__':
     opt         = TrainOptions().parse()
     os.makedirs(opt.out_root, exist_ok=True)
-    # extract_and_save_aus(opt)
-    extract_AU_features(opt)
+    extract_and_save_aus(opt)
+    # extract_AU_features(opt)
 
 
 

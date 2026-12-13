@@ -5,7 +5,7 @@ Output  <out_root>/fold{f}/<video>.mp4        clip (frames start..start+K-1, re-
         <out_root>/fold{f}/<video>.npy        REAL AU rows for the same frames (sliced from the existing full-video npy)
         <out_root>/fold{f}/<video>.json       start, n, source frame count, npy length
         <out_root>/manifest.csv
-Layout assumed (from the old code): <root>/<subject_dir>/<video>.mp4 and <root>/<video>.npy.
+Videos may be in <root> or <root>/<subject_dir>; AU files are in <root>/<video>.npy.
 Selection is made from the REAL AU only, so swap/base/fine-tune all see identical frames."""
 import argparse, os, re, json
 import numpy as np, pandas as pd, cv2
@@ -41,14 +41,17 @@ def main():
     sub2fold = dict(zip(fo[a.sub_col], fo['fold']))
     rows = []
     skipped = []
-    for sbj_dir in sorted(os.listdir(a.root_video)):
-        sp = os.path.join(a.root_video, sbj_dir)
-        if not os.path.isdir(sp):
-            continue
+    video_dirs = [a.root_video] + [
+        os.path.join(a.root_video, entry)
+        for entry in sorted(os.listdir(a.root_video))
+        if os.path.isdir(os.path.join(a.root_video, entry))
+        and os.path.abspath(os.path.join(a.root_video, entry)) != os.path.abspath(a.out_root)
+    ]
+    for sp in video_dirs:
         for v in sorted(f for f in os.listdir(sp) if f.lower().endswith('.mp4')):
             name = os.path.splitext(v)[0]
             m = NAME_RE.search(name)
-            sid = m.group(1) if m else None
+            sid = name if name in sub2fold else (m.group(1) if m else None)
             if sid not in sub2fold:
                 print('no fold for', name); continue
             fold = int(sub2fold[sid])

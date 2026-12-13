@@ -174,9 +174,9 @@ python XGBoost_folds.py \
   --out_dir output/xgb_folds
 
 
-python demo.py --video ../UT_data/HC-S31/HC-S31-E07.mp4 \
+python demo.py --video demo_videos/video24_final.mp4 \
     --phase test \
     --load_pretrain ./checkpoints/finetune/base_fold1 \
     --which_epoch 200 \
-    --identity id_imgs/f1.png \
-    --output results/videos/HC-S31-E07-f1-base.mp4
+    --identity id_imgs/ronaldo.jpg \
+    --output results/videos/video24_final-ronaldo-base.mp4
