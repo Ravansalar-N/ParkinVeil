@@ -1,7 +1,10 @@
 import os,sys,glob,json,csv,cv2,numpy as np,torch,torch.nn.functional as F
-R='/home/fatemeh/PD-face/PD_Face_Avatar/PD_preserved_deidentification'; 
-W='/home/fatemeh/PD-face/PD_Face_Avatar/PD_preserved_deidentification/YT_ws'; 
+# PATH TO CONFIGURE: repository root; see README Evaluation setup.
+R=os.environ.get('PROJECT_ROOT', '/home/fatemeh/PD-face/PD_Face_Avatar/PD_preserved_deidentification');
+# PATH TO CONFIGURE: evaluation workspace; use the same W in analysis15.py and clf15.py.
+W=os.environ.get('EVAL_WORKSPACE', '/home/fatemeh/PD-face/PD_Face_Avatar/PD_preserved_deidentification/YT_ws');
 S=W+'/step12'; N=W+'/step15_paper'; TGT=os.environ.get('TARGET','ronaldo.jpg'); N13=W+'/step13_5x5'
+# Legacy path; unused by cache.py and eval13.py.
 A='/media/ExtHDD/atefeh-data/pd_deid_assets/ckpts'
 os.chdir(R); sys.path.insert(0,R)
 def build():

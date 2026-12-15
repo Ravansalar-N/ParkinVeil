@@ -1,13 +1,14 @@
 """Paper analysis: real vs SimSwap (base) vs NeuroFaceSwap (f1), target = ronaldo.jpg, CAMERA, 5 folds.
 Features (Nasrin's definition, per clip = 100 consecutive frames @60 fps, per AU, OpenGraphAU 25 AUs, no smoothing):
   lvl = mean intensity, vel = mean |a(t+3)-a(t)| (frame gap 3), amp = P95 - P5.
-Outputs: out/*.csv (aggregates only, no subject ids) + out/summary.json; per-clip tables stay in local/ (never shared).
+Outputs: out/*.csv (aggregates only, no subject ids); per-clip tables stay in local/ (never shared).
 """
 import os, glob, json, re, numpy as np, pandas as pd, warnings
 from scipy.stats import wilcoxon
 from sklearn.metrics import roc_auc_score
 warnings.filterwarnings('ignore')
-W = '/home/fatemeh/PD-face/PD_Face_Avatar/PD_preserved_deidentification/YT_ws'; 
+# PATH TO CONFIGURE: same evaluation workspace as W in common.py; see README Evaluation setup.
+W = os.environ.get('EVAL_WORKSPACE', '/home/fatemeh/PD-face/PD_Face_Avatar/PD_preserved_deidentification/YT_ws');
 N = W + '/step15_paper'; P14 = W + '/step14_ronaldo/pred'; S = W + '/step12'
 OUT = N + '/out'; LOC = N + '/local'; os.makedirs(OUT, exist_ok=True); os.makedirs(LOC, exist_ok=True)
 B = int(os.environ.get('NBOOT', 5000)); rs = np.random.RandomState(0)
@@ -16,8 +17,23 @@ UPPER = [i for i, a in enumerate(AU) if a in (1, 2, 4, 5, 6, 7)]; LOWER = [i for
 FAMS = ('lvl', 'vel', 'amp'); GAP = 3
 
 # ---------------- clips, folds, labels
-fold = {os.path.basename(p)[:-4]: f for f in range(1, 6) for p in glob.glob(f'{W}/video_samples/fold{f}/*.mp4')}
+fold = {}
+subject_fold = {}
+for f in range(1, 6):
+    paths = glob.glob(f'{W}/video_samples/fold{f}/*.mp4')
+    if not paths: raise ValueError(f'No clips found in fold {f}')
+    for p in paths:
+        n = os.path.splitext(os.path.basename(p))[0]
+        if n in fold: raise ValueError(f'Duplicate clip name: {n}')
+        if not n.startswith(('PD', 'HC')): raise ValueError(f'Cannot infer diagnosis from {n}')
+        match = re.match(r'((?:PD|HC)-S\d+)', n)
+        subject = match.group(1) if match else n
+        if subject in subject_fold and subject_fold[subject] != f:
+            raise ValueError(f'Subject {subject} appears in multiple folds')
+        subject_fold[subject] = f
+        fold[n] = f
 names = sorted(fold); ff = np.array([fold[n] for n in names]); y = np.array([n.startswith('PD') for n in names]).astype(int)
+subjects = np.array([(re.match(r'((?:PD|HC)-S\d+)', n).group(1) if re.match(r'((?:PD|HC)-S\d+)', n) else n) for n in names])
 WSEL = {f: np.load(f'./output/xgb_folds/au_weights_fold{f}.npy')[:25] for f in range(1, 6)}
 SEL = {f: [i for i in range(25) if WSEL[f][i] >= 10] for f in range(1, 6)}   # stat_tests.py rule
 
@@ -50,23 +66,22 @@ def clipmetrics(n, z):
     return dict(ts=np.nanmean(corr(r['au'], z['au'])), pAU=100*sl.mean(), nerr=float((np.abs(feats(z['au']) - FR[n]) / SDR).mean()),
                 arc=float(nrm(z['arc']) @ nrm(r['arc'][50:].mean(0))), w6=float(nrm(z['w6']) @ nrm(r['w6'][12:].mean(0))))
 
-MODELS = {'base': [f'base_m{s}' for s in range(1,6)], 'nfs': [f'nfs_m{s}' for s in range(1, 6)]}
+MODELS = {'base': 'base_m', 'nfs': 'nfs_m'}
 ABL = {}
-# MODELS = {'pretrained': ['pretrained'], 'base': ['base200'], 'nfs': [f'f1_s{s}' for s in range(1, 6)]}
-# ABL = {'R0_base600': [f'R0_base_s{s}' for s in (1, 2, 3)], 'nfs600_f1': [f'f1_s{s}' for s in (1, 2, 3)]}
-F_real = np.stack([feats(REAL_AU[n]) for n in names])                      # n x 3 x 25
-FR = dict(zip(names, F_real)); SDR = F_real.std(0) + 1e-6                    # between-subject SD of each real feature
+F_real = np.stack([feats(REAL_AU[n]) for n in names])
+FR = dict(zip(names, F_real)); SDR = F_real.std(0) + 1e-6
 FE, MET, SEEDF = {}, {}, {}
-for m, vs in {**MODELS, **ABL}.items():
-    sub = names if m in MODELS else [n for n in names if fold[n] == 1]
-    per = []
-    for v in vs:
-        z = load(v, sub)
-        if len(z) < len(sub): print('INCOMPLETE', m, v, len(z), len(sub)); continue
-        per.append((v, z))
-    SEEDF[m] = {v: np.stack([feats(z[n]['au']) for n in sub]) for v, z in per}
-    MET[m] = pd.DataFrame([{**clipmetrics(n, z[n]), 'seed': v, 'name': n} for v, z in per for n in sub])
-    print(m, 'seeds used:', [v for v, _ in per])
+for m, prefix in MODELS.items():
+    predictions = {}
+    for n in names:
+        variant = f'{prefix}{fold[n]}'
+        path = f'{N}/pred/{variant}/{n}.npz'
+        if not os.path.isfile(path):
+            raise FileNotFoundError(f'Missing held-out prediction: {path}')
+        predictions[n] = np.load(path)
+    SEEDF[m] = {'oof': np.stack([feats(predictions[n]['au']) for n in names])}
+    MET[m] = pd.DataFrame([{**clipmetrics(n, predictions[n]), 'seed': 'oof', 'name': n} for n in names])
+    print(m, 'held-out predictions:', len(predictions))
 # real self-similarity reference for identity (first vs last frames of the same real clip)
 real_id = pd.DataFrame([dict(name=n, arc=float(nrm(REF[n]['arc'][:50].mean(0)) @ nrm(REF[n]['arc'][50:].mean(0))),
                              w6=float(nrm(REF[n]['w6'][:12].mean(0)) @ nrm(REF[n]['w6'][12:].mean(0)))) for n in names])
@@ -86,12 +101,16 @@ def group_mean(Em, idx, g):
 
 # ---------------- bootstrap helpers: resample subjects within fold x diagnosis strata
 def strata_idx(idx):
-    keys = list(zip(ff[idx], y[idx])); groups = {}
-    for i, k in enumerate(keys): groups.setdefault(k, []).append(i)
-    return [np.array(g) for g in groups.values()]
+    groups = {}
+    for position, clip_index in enumerate(idx):
+        key = (ff[clip_index], y[clip_index])
+        groups.setdefault(key, {}).setdefault(subjects[clip_index], []).append(position)
+    return [[np.asarray(positions) for positions in group.values()] for group in groups.values()]
 def boot_samples(idx, nb=B, seed=0):
-    r = np.random.RandomState(seed); G = strata_idx(idx)
-    return [np.concatenate([g[r.randint(len(g), size=len(g))] for g in G]) for _ in range(nb)]
+    r = np.random.RandomState(seed); groups = strata_idx(idx)
+    return [np.concatenate([subject for group in groups for subject in
+                            [group[i] for i in r.randint(len(group), size=len(group))]])
+            for _ in range(nb)]
 BS_ALL = boot_samples(ALL); BS_F1 = boot_samples(F1, seed=1)
 
 def holm(p):
@@ -101,7 +120,9 @@ def holm(p):
 
 def paired(d, bs):
     d = np.asarray(d, float); m = np.array([d[b].mean() for b in bs])
-    return d.mean(), np.percentile(m, 2.5), np.percentile(m, 97.5), wilcoxon(d).pvalue if np.any(d != 0) else 1.0
+    idx = ALL if len(d) == len(ALL) else F1
+    subject_d = pd.DataFrame({'subject': subjects[idx], 'd': d}).groupby('subject').d.mean().to_numpy()
+    return d.mean(), np.percentile(m, 2.5), np.percentile(m, 97.5), wilcoxon(subject_d).pvalue if np.any(subject_d != 0) else 1.0
 
 # ---- Table: AU feature error, NeuroFaceSwap - Base and NeuroFaceSwap - pretrained (Nasrin's format)
 rows = []
@@ -208,7 +229,7 @@ rows = []
 # pd.DataFrame(rows).to_csv(OUT + '/table_dataset.csv', index=False)
 
 # ---------------- save per-clip local data for the classifier and figures (LOCAL ONLY)
-np.savez(LOC + '/feats.npz', names=np.array(names), fold=ff, y=y, real=F_real,
+np.savez(LOC + '/feats.npz', names=np.array(names), subjects=subjects, fold=ff, y=y, real=F_real,
          **{f'{m}__{v}': a for m in MODELS for v, a in SEEDF[m].items()})
 json.dump(dict(SEL={f: [f'AU{AU[i]}' for i in SEL[f]] for f in SEL}, UPPER=[f'AU{AU[i]}' for i in UPPER],
                seeds={m: list(SEEDF[m]) for m in SEEDF}, n=len(names), nboot=B), open(OUT + '/meta.json', 'w'), indent=1)

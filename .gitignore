@@ -156,7 +156,7 @@ temp_results/
 eval_samples/
 test_samples/
 *.svg
-
+*.sh
 
 test.ipynb
 !id_imgs/ronaldo.jpg
@@ -175,3 +175,4 @@ video_evaluation.py
 readme_draft.md
 video_samples
 YT_ws/video-youtubePD/.DS_Store
+archive

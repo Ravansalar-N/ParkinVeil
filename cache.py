@@ -3,7 +3,8 @@ from common import *
 m,app=build(); sess=w600(); os.makedirs(S+'/cache',exist_ok=True)
 from insightface_func.utils import face_align_ffhqandnewarc as fa
 C=clips()
-if len(sys.argv)>1: C=C[:int(sys.argv[1])]
+limit = next ( (int(arg) for arg in sys.argv[1:] if arg.isdigit()), None)
+if limit is not None: C=C[:limit]
 def crop_all(p):
     cap=cv2.VideoCapture(p); X=[];X1=[];K=[];miss=0
     while True:
@@ -32,8 +33,9 @@ for n,(f,name,p) in enumerate(C):
     print('cache',n,len(C),flush=True)
 # second visits: only embeddings are kept, no video is copied
 out=S+'/second_visits.npz'
-if not done(out) and len(sys.argv)<2:
+if '--second-visits' in sys.argv and not done(out):
     drop=list(csv.DictReader(open(W+'/name_map_dropped.csv'))); keep={r['camera_id']:r['name'] for r in csv.DictReader(open(W+'/name_map.csv'))}
+    # PATH TO CONFIGURE: root of the second-visit videos; see README Evaluation setup.
     root='/mnt/TeamShare/H18-03548_CAMERA/Data/FaceAvatar/videos'; N=[];E=[];E6=[]
     for r in drop:
         if r['camera_id'] not in keep or r['readable']!='True': continue

@@ -22,46 +22,6 @@ from collections import OrderedDict
 # from OpenGraphAU_models.graph import normalize_digraph
 # from OpenGraphAU_models.basic_block import *
 
-class DifferentiableAU(nn.Module):
-    def __init__(self, device='cuda'):
-        super(DifferentiableAU, self).__init__()
-        self.device = device
-        
-        # Load the ResMaskNet model used by Py-Feat
-        # This model outputs 17 AUs
-        self.model = ResMaskNet()
-        
-        # Load the default weights (usually downloaded on the first py-feat run)
-        # Find the weights path in the py-feat resources
-        weight_path = get_resource_path("resmasknet_multi_label_state_dict.pth")
-        state_dict = torch.load(weight_path, map_location=device)
-        self.model.load_state_dict(state_dict)
-        
-        self.model.to(device)
-        self.model.eval() # Set evaluation mode
-        
-        # Freeze all parameters to prevent training this model
-        for param in self.model.parameters():
-            param.requires_grad = False
-        
-        self.mean = torch.tensor([0.485, 0.456, 0.406]).view(1, 3, 1, 1).to(self.device)
-        self.std = torch.tensor([0.229, 0.224, 0.225]).view(1, 3, 1, 1).to(self.device)
-
-    def forward(self, x):
-        """
-        x: [B, 3, 224, 224] Tensor in the range [-1, 1]
-        """
-        # 1. Convert the range from [-1, 1] to [0, 1] for the model
-        x = (x + 1.0) / 2.0
-
-        x = (x - self.mean) / self.std
-        
-        au_output = self.model(x)
-        
-        return au_output
-
-
-
 class SpecificNorm(nn.Module):
     def __init__(self, epsilon=1e-8):
         """
